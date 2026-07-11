@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>こんだてAI</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🍚</text></svg>">
+<link rel="manifest" href="manifest.json">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#FAF5EC">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #FAF5EC;
+  --card: #FFFFFF;
+  --ink: #3A342C;
+  --ink-soft: #8A8072;
+  --accent: #E2571F;
+  --accent-soft: #FBE8DE;
+  --leaf: #6B8E4E;
+  --leaf-soft: #EDF3E6;
+  --line: #EFE7D8;
+  --radius: 18px;
+  --shadow: 0 2px 10px rgba(90, 70, 40, .07);
+}
+* { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html { font-size: 16px; }
+body {
+  font-family: "Zen Maru Gothic", "Hiragino Maru Gothic ProN", "Hiragino Sans", sans-serif;
+  background: var(--bg);
+  background-image: radial-gradient(rgba(226, 87, 31, .04) 1px, transparent 1px);
+  background-size: 22px 22px;
+  color: var(--ink);
+  min-height: 100dvh;
+  line-height: 1.7;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.wrap { max-width: 560px; margin: 0 auto; padding: 0 16px 120px; }
+
+header {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 18px 2px 10px;
+}
+h1 { font-size: 1.35rem; font-weight: 900; letter-spacing: .04em; }
+h1 .ai { color: var(--accent); }
+#gear {
+  border: none; background: var(--card); box-shadow: var(--shadow);
+  width: 40px; height: 40px; border-radius: 50%; font-size: 1.1rem; cursor: pointer;
+}
+
+/* 進捗 */
+.steps { display: flex; gap: 4px; margin: 4px 0 18px; }
+.steps span {
+  flex: 1; height: 6px; border-radius: 3px; background: var(--line); transition: background .3s;
+}
+.steps span.on { background: var(--accent); }
+
+.stepname { font-size: .8rem; color: var(--ink-soft); font-weight: 700; margin-bottom: 4px; letter-spacing: .08em; }
+h2 { font-size: 1.15rem; font-weight: 900; margin-bottom: 14px; }
+h2 em { font-style: normal; color: var(--accent); }
+
+.card {
+  background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow);
+  padding: 18px; margin-bottom: 14px;
+}
+
+label { font-size: .85rem; font-weight: 700; color: var(--ink-soft); display: block; margin-bottom: 6px; }
+input[type=text], input[type=password], textarea {
+  width: 100%; border: 2px solid var(--line); border-radius: 12px;
+  padding: 12px 14px; font-size: 1rem; font-family: inherit; background: #FFFDF9;
+  outline: none; transition: border-color .2s;
+}
+input:focus, textarea:focus { border-color: var(--accent); }
+textarea { resize: vertical; min-height: 72px; }
+.hint { font-size: .78rem; color: var(--ink-soft); margin-top: 6px; }
+
+.btn {
+  display: block; width: 100%; border: none; cursor: pointer;
+  background: var(--accent); color: #fff; font-family: inherit;
+  font-size: 1.05rem; font-weight: 900; letter-spacing: .06em;
+  padding: 15px; border-radius: 14px; margin-top: 14px;
+  box-shadow: 0 4px 0 #B54314; transition: transform .1s, box-shadow .1s;
+}
+.btn:active { transform: translateY(3px); box-shadow: 0 1px 0 #B54314; }
+.btn:disabled { background: #D8CFC0; box-shadow: 0 4px 0 #BFB5A3; cursor: default; }
+.btn.sub { background: var(--card); color: var(--ink); box-shadow: 0 4px 0 var(--line); border: 2px solid var(--line); }
+.btn.sub:active { box-shadow: 0 1px 0 var(--line); }
+.btn.leaf { background: var(--leaf); box-shadow: 0 4px 0 #52703B; }
+
+/* 候補チップ */
+.chips { display: flex; flex-wrap: wrap; gap: 9px; }
+.chip {
+  border: 2px solid var(--line); background: var(--card); border-radius: 999px;
+  padding: 9px 15px; font-size: .95rem; font-weight: 700; font-family: inherit;
+  cursor: pointer; transition: all .15s; color: var(--ink);
+}
+.chip.picked { background: var(--accent); border-color: var(--accent); color: #fff; transform: scale(1.03); }
+.chip.picked.leafpick { background: var(--leaf); border-color: var(--leaf); }
+
+.picked-bar {
+  position: sticky; bottom: 0; left: 0; right: 0;
+  background: linear-gradient(transparent, var(--bg) 30%);
+  padding: 18px 0 14px; margin-top: 10px;
+}
+
+/* ローディング */
+#loading { text-align: center; padding: 42px 0; display: none; }
+.pot { font-size: 3rem; display: inline-block; animation: shake 1.2s infinite; }
+@keyframes shake { 0%,100% { transform: rotate(-6deg);} 50% { transform: rotate(6deg);} }
+#loadmsg { font-weight: 700; color: var(--ink-soft); margin-top: 8px; font-size: .9rem; }
+
+/* レシピ表示 */
+#recipeBody h2 { font-size: 1.2rem; border-bottom: 3px solid var(--accent-soft); padding-bottom: 6px; margin: 22px 0 10px; }
+#recipeBody h3 { font-size: 1.02rem; color: var(--accent); margin: 16px 0 6px; font-weight: 900; }
+#recipeBody h4 { font-size: .92rem; margin: 10px 0 4px; color: var(--ink-soft); }
+#recipeBody ul, #recipeBody ol { padding-left: 1.4em; margin: 6px 0; }
+#recipeBody li { margin: 3px 0; }
+#recipeBody p { margin: 6px 0; }
+#recipeBody strong { color: var(--accent); }
+#recipeBody .stepnum {
+  background: var(--leaf-soft); border-radius: 12px; padding: 10px 14px; margin: 8px 0;
+  font-weight: 700; display: flex; gap: 10px; align-items: flex-start;
+}
+#recipeBody .stepnum b { color: var(--leaf); flex-shrink: 0; }
+
+.screen { display: none; }
+.screen.on { display: block; animation: fadein .3s; }
+@keyframes fadein { from { opacity: 0; transform: translateY(8px);} to { opacity: 1; transform: none;} }
+
+/* トースト */
+#toast {
+  position: fixed; left: 50%; bottom: 30px; transform: translateX(-50%);
+  background: var(--ink); color: #fff; padding: 12px 20px; border-radius: 12px;
+  font-size: .9rem; font-weight: 700; opacity: 0; pointer-events: none; transition: opacity .3s;
+  max-width: 90vw; z-index: 99;
+}
+#toast.show { opacity: 1; }
+
+/* 設定モーダル */
+#modal {
+  position: fixed; inset: 0; background: rgba(58,52,44,.45); display: none;
+  align-items: flex-end; justify-content: center; z-index: 50;
+}
+#modal.on { display: flex; }
+#modal .sheet {
+  background: var(--bg); width: 100%; max-width: 560px;
+  border-radius: 22px 22px 0 0; padding: 22px 18px calc(24px + env(safe-area-inset-bottom));
+  max-height: 85dvh; overflow-y: auto;
+}
+.backline { background: none; border: none; font-family: inherit; color: var(--ink-soft); font-weight: 700; font-size: .85rem; cursor: pointer; padding: 6px 0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>🍚 こんだて<span class="ai">AI</span></h1>
+    <button id="gear" title="設定">⚙️</button>
+  </header>
+
+  <div class="steps" id="stepbar">
+    <span></span><span></span><span></span><span></span><span></span>
+  </div>
+
+  <!-- STEP0: APIキー -->
+  <section class="screen" id="scr-setup">
+    <div class="card">
+      <h2>はじめの準備（1回だけ）</h2>
+      <label>AIのAPIキー（Anthropic / sk-ant-…）</label>
+      <input type="password" id="apikey" placeholder="sk-ant-api03-...">
+      <p class="hint">キーはこの端末のブラウザの中だけに保存されます。どこにも送信されません（AIへのリクエスト以外）。</p>
+      <button class="btn" id="saveKey">保存してはじめる</button>
+    </div>
+  </section>
+
+  <!-- STEP1: 食材入力 -->
+  <section class="screen" id="scr-input">
+    <p class="stepname">STEP 1 / 食材</p>
+    <h2>今日の<em>メイン食材</em>は？</h2>
+    <div class="card">
+      <label>メイン食材</label>
+      <input type="text" id="mainIngredient" placeholder="例: 鶏もも2枚">
+      <div style="height:12px"></div>
+      <label>冷蔵庫にあるもの（任意）</label>
+      <textarea id="fridge" placeholder="例: もやし、白菜、卵、豆腐、にんじん"></textarea>
+      <button class="btn" id="go1">メイン候補を出す</button>
+    </div>
+  </section>
+
+  <!-- STEP2: メイン選択 -->
+  <section class="screen" id="scr-main">
+    <p class="stepname">STEP 2 / メイン</p>
+    <h2>食べたい<em>メイン</em>を1つ</h2>
+    <div class="card"><div class="chips" id="mainChips"></div></div>
+    <button class="backline" data-back="input">← 食材を入力しなおす</button>
+  </section>
+
+  <!-- STEP3: 副菜選択 -->
+  <section class="screen" id="scr-side">
+    <p class="stepname">STEP 3 / 副菜</p>
+    <h2><em>副菜</em>を1〜2つ</h2>
+    <div class="card"><div class="chips" id="sideChips"></div></div>
+    <div class="picked-bar"><button class="btn leaf" id="go3" disabled>汁物の候補へ</button></div>
+    <button class="backline" data-back="main">← メインを選びなおす</button>
+  </section>
+
+  <!-- STEP4: 汁物選択 -->
+  <section class="screen" id="scr-soup">
+    <p class="stepname">STEP 4 / 汁物</p>
+    <h2><em>汁物</em>を1つ</h2>
+    <div class="card"><div class="chips" id="soupChips"></div></div>
+    <button class="backline" data-back="side">← 副菜を選びなおす</button>
+  </section>
+
+  <!-- 完成レシピ -->
+  <section class="screen" id="scr-recipe">
+    <p class="stepname">完成 🎉</p>
+    <div class="card" id="recipeBody"></div>
+    <div class="card">
+      <label>冷蔵庫対応（ない食材・ある食材を教えてください）</label>
+      <textarea id="adjust" placeholder="例: ハムない、きゅうりない、白菜ある、冷凍コーンある"></textarea>
+      <button class="btn leaf" id="rewrite">この食材でレシピを書き直す</button>
+    </div>
+    <button class="btn sub" id="restart">🍳 新しい献立をつくる</button>
+  </section>
+
+  <div id="loading"><span class="pot">🍲</span><div id="loadmsg">考え中…</div></div>
+</div>
+
+<!-- 設定 -->
+<div id="modal">
+  <div class="sheet">
+    <h2>設定</h2>
+    <div class="card">
+      <label>家族構成</label>
+      <input type="text" id="setFamily" placeholder="例: 大人2人、小学生2人">
+      <div style="height:12px"></div>
+      <label>好み・NG食材・メモ（AIが毎回考慮します）</label>
+      <textarea id="setPrefs" placeholder="例: 辛いものは控えめ。子どもはピーマン苦手。魚は骨なしがいい"></textarea>
+      <div style="height:12px"></div>
+      <label>AIのAPIキー</label>
+      <input type="password" id="setKey" placeholder="sk-ant-...">
+      <button class="btn" id="saveSettings">保存</button>
+    </div>
+    <button class="backline" id="closeModal">とじる</button>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+const API_URL = 'https://api.anthropic.com/v1/messages';
+const MODEL_FAST = 'claude-haiku-4-5-20251001';
+const MODEL_CHEF = 'claude-sonnet-5';
+
+const S = {
+  key: localStorage.getItem('kondate_key') || '',
+  family: localStorage.getItem('kondate_family') || '大人2人、小学生2人',
+  prefs: localStorage.getItem('kondate_prefs') || '',
+  main: '', fridge: '', pickedMain: '', pickedSides: [], pickedSoup: '', recipeMd: ''
+};
+
+const $ = id => document.getElementById(id);
+const screens = ['setup','input','main','side','soup','recipe'];
+
+function show(name) {
+  screens.forEach(s => $('scr-' + s).classList.toggle('on', s === name));
+  const idx = { setup: 0, input: 1, main: 2, side: 3, soup: 4, recipe: 5 }[name];
+  document.querySelectorAll('#stepbar span').forEach((el, i) => el.classList.toggle('on', i < idx));
+  window.scrollTo(0, 0);
+}
+
+function toast(msg) {
+  const t = $('toast'); t.textContent = msg; t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 3200);
+}
+
+function loading(on, msg) {
+  $('loading').style.display = on ? 'block' : 'none';
+  if (msg) $('loadmsg').textContent = msg;
+  screens.forEach(s => { if ($('scr-' + s).classList.contains('on')) $('scr-' + s).style.opacity = on ? .3 : 1; });
+}
+
+function basePolicy() {
+  return `あなたは家庭料理の献立アシスタントです。
+基本方針:
+- 家庭料理。子どもも食べやすい味付け
+- 基準の家族構成: ${S.family}
+- スーパーで買える材料のみ。特別な調味料は極力使わない
+- 洗い物を少なくする
+- 初心者でも失敗しないよう火加減・時間・分量を具体的に書く
+${S.prefs ? '- ユーザーの好み・メモ: ' + S.prefs : ''}`;
+}
+
+async function callAI(model, system, userText, maxTokens) {
+  const res = await fetch(API_URL, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-api-key': S.key,
+      'anthropic-version': '2023-06-01',
+      'anthropic-dangerous-direct-browser-access': 'true'
+    },
+    body: JSON.stringify({
+      model, max_tokens: maxTokens || 1200,
+      system,
+      messages: [{ role: 'user', content: userText }]
+    })
+  });
+  if (res.status === 401) { toast('APIキーが違うみたいです。設定を確認してください'); openModal(); throw new Error('401'); }
+  if (res.status === 429) { toast('AIが混み合っています。少し待ってもう一度どうぞ'); throw new Error('429'); }
+  if (!res.ok) { toast('エラーが起きました (' + res.status + ')'); throw new Error('http ' + res.status); }
+  const data = await res.json();
+  return data.content.map(c => c.text || '').join('');
+}
+
+function parseList(text) {
+  const m = text.match(/\[[\s\S]*\]/);
+  if (m) { try { return JSON.parse(m[0]).map(String); } catch (e) {} }
+  return text.split('\n').map(l => l.replace(/^[・\-\*\d\.\s]+/, '').trim()).filter(l => l && l.length < 30);
+}
+
+function chips(containerId, items, multi, onReady) {
+  const box = $(containerId); box.innerHTML = '';
+  items.forEach(name => {
+    const b = document.createElement('button');
+    b.className = 'chip'; b.textContent = name;
+    b.onclick = () => {
+      if (multi) {
+        b.classList.toggle('picked'); b.classList.toggle('leafpick');
+        const picked = [...box.querySelectorAll('.picked')];
+        if (picked.length > 2) { b.classList.remove('picked', 'leafpick'); toast('副菜は2つまでにしましょう'); }
+        onReady([...box.querySelectorAll('.picked')].map(x => x.textContent));
+      } else {
+        box.querySelectorAll('.chip').forEach(x => x.classList.remove('picked'));
+        b.classList.add('picked');
+        onReady(name);
+      }
+    };
+    box.appendChild(b);
+  });
+}
+
+/* ---- フロー ---- */
+$('saveKey').onclick = () => {
+  const k = $('apikey').value.trim();
+  if (!k.startsWith('sk-')) return toast('sk- からはじまるキーを入れてください');
+  S.key = k; localStorage.setItem('kondate_key', k);
+  show('input');
+};
+
+$('go1').onclick = async () => {
+  S.main = $('mainIngredient').value.trim();
+  S.fridge = $('fridge').value.trim();
+  if (!S.main) return toast('メイン食材を入れてください');
+  loading(true, 'メイン候補を考え中…');
+  try {
+    const out = await callAI(MODEL_FAST, basePolicy(),
+      `メイン食材: ${S.main}\n${S.fridge ? '冷蔵庫にあるもの: ' + S.fridge : ''}\nこの食材で作れるメイン料理の候補を20〜25個。料理名だけ。説明不要。JSON配列のみで出力（例: ["照り焼きチキン","油淋鶏"]）`, 1500);
+    chips('mainChips', parseList(out), false, name => { S.pickedMain = name; goSide(); });
+    show('main');
+  } catch (e) {} finally { loading(false); }
+};
+
+async function goSide() {
+  loading(true, '副菜を考え中…');
+  try {
+    const out = await callAI(MODEL_FAST, basePolicy(),
+      `メインは「${S.pickedMain}」に決定。${S.fridge ? '冷蔵庫にあるもの: ' + S.fridge : ''}\nこのメインに合う副菜の候補を15〜18個。料理名だけ。JSON配列のみで出力`, 1200);
+    S.pickedSides = [];
+    $('go3').disabled = true;
+    chips('sideChips', parseList(out), true, picked => {
+      S.pickedSides = picked;
+      $('go3').disabled = picked.length === 0;
+    });
+    show('side');
+  } catch (e) {} finally { loading(false); }
+}
+
+$('go3').onclick = async () => {
+  loading(true, '汁物を考え中…');
+  try {
+    const out = await callAI(MODEL_FAST, basePolicy(),
+      `メイン「${S.pickedMain}」、副菜「${S.pickedSides.join('・')}」に決定。\n合う汁物の候補を10〜12個。料理名だけ。JSON配列のみで出力`, 900);
+    chips('soupChips', parseList(out), false, name => { S.pickedSoup = name; makeRecipe(); });
+    show('soup');
+  } catch (e) {} finally { loading(false); }
+};
+
+function recipeFormat() {
+  return `以下の構成のMarkdownで出力:
+# 今日の献立（メイン・副菜・汁物の名前を並べる）
+## 材料（料理ごとに「### 料理名」で分け、材料と調味料を分けて分量つきで箇条書き）
+## 一気に作る手順（最重要。料理別ではなく同時進行の時系列で。「1. 」の番号つきで10前後のステップ。各ステップにどの料理の作業か分かるように書く。火加減と時間を必ず具体的に）
+## コツ（料理ごとに1〜3個だけ）
+## この献立のポイント（野菜○品・たんぱく質○種類・洗い物の数・所要時間・作り置き/お弁当可否を箇条書き）
+調味料の分量は「大さじ2」など必ず具体的に。加熱は「中火3分」「600W3分30秒」のように必ず書く。`;
+}
+
+async function makeRecipe() {
+  loading(true, 'レシピを書いています…（30秒ほど）');
+  try {
+    const out = await callAI(MODEL_CHEF, basePolicy(),
+      `献立が決定しました。
+メイン: ${S.pickedMain}（メイン食材: ${S.main}）
+副菜: ${S.pickedSides.join('、')}
+汁物: ${S.pickedSoup}
+${S.fridge ? '冷蔵庫にあるもの（優先して使う）: ' + S.fridge : ''}
+${recipeFormat()}`, 3500);
+    S.recipeMd = out;
+    $('recipeBody').innerHTML = mdToHtml(out);
+    show('recipe');
+  } catch (e) {} finally { loading(false); }
+}
+
+$('rewrite').onclick = async () => {
+  const adj = $('adjust').value.trim();
+  if (!adj) return toast('ない食材・ある食材を教えてください');
+  loading(true, '食材に合わせて書き直し中…');
+  try {
+    const out = await callAI(MODEL_CHEF, basePolicy(),
+      `先ほどこの献立レシピを提案しました:\n\n${S.recipeMd}\n\nユーザーの食材事情: ${adj}\n\n「○○で代用できます」ではなく、最初からこの食材事情で成立する献立として全体を書き直してください。必要なら料理自体を近いものに差し替えてかまいません。\n${recipeFormat()}`, 3500);
+    S.recipeMd = out;
+    $('recipeBody').innerHTML = mdToHtml(out);
+    $('adjust').value = '';
+    window.scrollTo(0, 0);
+  } catch (e) {} finally { loading(false); }
+};
+
+$('restart').onclick = () => { $('mainIngredient').value = ''; show('input'); };
+
+document.querySelectorAll('.backline').forEach(b => {
+  if (b.dataset.back) b.onclick = () => show(b.dataset.back);
+});
+
+/* ---- Markdown簡易レンダラ ---- */
+function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+function mdToHtml(md) {
+  const lines = md.split('\n');
+  let html = '', inUl = false, inOl = false;
+  const closeLists = () => { if (inUl) { html += '</ul>'; inUl = false; } if (inOl) { html += '</ol>'; inOl = false; } };
+  for (let raw of lines) {
+    let l = raw.trimEnd();
+    let t = esc(l).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+    if (/^####\s/.test(l)) { closeLists(); html += '<h4>' + t.replace(/^####\s*/, '') + '</h4>'; }
+    else if (/^###\s/.test(l)) { closeLists(); html += '<h3>' + t.replace(/^###\s*/, '') + '</h3>'; }
+    else if (/^##\s/.test(l)) { closeLists(); html += '<h2>' + t.replace(/^##\s*/, '') + '</h2>'; }
+    else if (/^#\s/.test(l)) { closeLists(); html += '<h2>' + t.replace(/^#\s*/, '') + '</h2>'; }
+    else if (/^\d+[\.\)]\s/.test(l)) { closeLists(); const n = l.match(/^(\d+)/)[1]; html += '<div class="stepnum"><b>' + n + '</b><span>' + t.replace(/^\d+[\.\)]\s*/, '') + '</span></div>'; }
+    else if (/^[\-\*・]\s/.test(l)) { if (!inUl) { closeLists(); html += '<ul>'; inUl = true; } html += '<li>' + t.replace(/^[\-\*・]\s*/, '') + '</li>'; }
+    else if (l === '') { closeLists(); }
+    else { closeLists(); html += '<p>' + t + '</p>'; }
+  }
+  closeLists();
+  return html;
+}
+
+/* ---- 設定 ---- */
+function openModal() {
+  $('setFamily').value = S.family;
+  $('setPrefs').value = S.prefs;
+  $('setKey').value = S.key;
+  $('modal').classList.add('on');
+}
+$('gear').onclick = openModal;
+$('closeModal').onclick = () => $('modal').classList.remove('on');
+$('modal').onclick = e => { if (e.target === $('modal')) $('modal').classList.remove('on'); };
+$('saveSettings').onclick = () => {
+  S.family = $('setFamily').value.trim() || '大人2人、小学生2人';
+  S.prefs = $('setPrefs').value.trim();
+  const k = $('setKey').value.trim();
+  if (k) S.key = k;
+  localStorage.setItem('kondate_family', S.family);
+  localStorage.setItem('kondate_prefs', S.prefs);
+  localStorage.setItem('kondate_key', S.key);
+  $('modal').classList.remove('on');
+  toast('保存しました');
+};
+
+/* ---- 起動 ---- */
+show(S.key ? 'input' : 'setup');
+</script>
+</body>
+</html>
