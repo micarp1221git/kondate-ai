@@ -255,7 +255,11 @@ textarea { resize: vertical; min-height: 72px; }
       <textarea id="adjust" placeholder="例: ハムない、きゅうりない、白菜ある、冷凍コーンある"></textarea>
       <button class="btn leaf" id="rewrite">この食材でレシピを書き直す</button>
     </div>
-    <p class="hint" style="text-align:center">作ってみて気づいたこと（手順や素材の「こっちの方がいい」）は、右上の🕘から今日の献立にメモしてください。次のレシピから自動で反映されます。</p>
+    <div class="card">
+      <label>🍳 作ってみてどうだった？（保存した瞬間から、次に作る献立に反映されます）</label>
+      <textarea id="recipeNote" placeholder="例: じゃがいもは先に茹でた方が段取りよかった／タレは半分で十分だった"></textarea>
+      <button class="btn leaf" id="saveNote">💾 メモを保存（何度でも書き直せます）</button>
+    </div>
     <button class="btn sub" id="restart">🍳 新しい献立をつくる</button>
   </section>
 
@@ -530,6 +534,7 @@ ${recipeFormat()}`, 3500);
     S.recipeMd = out;
     $('recipeBody').innerHTML = mdToHtml(out);
     saveHistory();
+    $('recipeNote').value = '';
     show('recipe');
   } catch (e) {} finally { loading(false); }
 }
@@ -601,6 +606,14 @@ $('rewrite').onclick = async () => {
     $('adjust').value = '';
     window.scrollTo(0, 0);
   } catch (e) {} finally { loading(false); }
+};
+
+$('saveNote').onclick = () => {
+  const hist = JSON.parse(localStorage.getItem('kondate_history') || '[]');
+  if (!hist.length) return toast('先に献立を作ってください');
+  hist[0].note = $('recipeNote').value.trim();
+  localStorage.setItem('kondate_history', JSON.stringify(hist));
+  toast('保存しました。次に作る献立から反映されます');
 };
 
 $('restart').onclick = () => { $('mainIngredient').value = ''; show('input'); };
