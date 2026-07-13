@@ -171,7 +171,10 @@ textarea { resize: vertical; min-height: 72px; }
 <div class="wrap">
   <header>
     <h1>🍚 こんだて<span class="ai">AI</span></h1>
-    <button id="gear" title="設定">⚙️</button>
+    <div style="display:flex;gap:8px">
+      <button id="hist" title="履歴" style="border:none;background:var(--card);box-shadow:var(--shadow);width:40px;height:40px;border-radius:50%;font-size:1.1rem;cursor:pointer">🕘</button>
+      <button id="gear" title="設定">⚙️</button>
+    </div>
   </header>
 
   <div class="steps" id="stepbar">
@@ -194,6 +197,9 @@ textarea { resize: vertical; min-height: 72px; }
     <p class="stepname">STEP 1 / 食材</p>
     <h2>今日の<em>メイン食材</em>は？</h2>
     <div class="card">
+      <label>今日はこれを作りたい！が決まってたら（任意・候補選びを飛ばします）</label>
+      <input type="text" id="wantDish" placeholder="例: ポークチャップ">
+      <div style="height:12px"></div>
       <label>メイン食材</label>
       <input type="text" id="mainIngredient" placeholder="例: 鶏もも2枚">
       <div style="height:12px"></div>
@@ -263,6 +269,9 @@ textarea { resize: vertical; min-height: 72px; }
       <label>好み・NG食材・メモ（AIが毎回考慮します）</label>
       <textarea id="setPrefs" placeholder="例: 辛いものは控えめ。子どもはピーマン苦手。魚は骨なしがいい"></textarea>
       <div style="height:12px"></div>
+      <label>調理の好み（やり方のこだわり）</label>
+      <textarea id="setCooking" placeholder="例: じゃがいもはレンジ蒸しよりも鍋で茹でる方が好き。揚げ物は揚げ焼きで"></textarea>
+      <div style="height:12px"></div>
       <label>AIのAPIキー</label>
       <input type="password" id="setKey" placeholder="sk-ant-...">
       <button class="btn" id="saveSettings">保存</button>
@@ -271,6 +280,13 @@ textarea { resize: vertical; min-height: 72px; }
   </div>
 </div>
 
+<div id="histmodal" style="position:fixed;inset:0;background:rgba(58,52,44,.45);display:none;align-items:flex-end;justify-content:center;z-index:50">
+  <div style="background:var(--bg);width:100%;max-width:560px;border-radius:22px 22px 0 0;padding:22px 18px calc(24px + env(safe-area-inset-bottom));max-height:85dvh;overflow-y:auto">
+    <h2>🕘 これまでの献立</h2>
+    <div id="histlist"></div>
+    <button class="backline" id="closeHist">とじる</button>
+  </div>
+</div>
 <div id="toast"></div>
 
 <script>
@@ -282,6 +298,7 @@ const S = {
   key: localStorage.getItem('kondate_key') || '',
   family: localStorage.getItem('kondate_family') || '大人2人、小学生2人',
   prefs: localStorage.getItem('kondate_prefs') || '',
+  cooking: localStorage.getItem('kondate_cooking') || '',
   main: '', fridge: '', pickedMain: '', pickedSides: [], pickedSoup: '', recipeMd: ''
 };
 
@@ -351,7 +368,8 @@ function basePolicy() {
 - スーパーで買える材料のみ。特別な調味料は極力使わない
 - 洗い物を少なくする
 - 初心者でも失敗しないよう火加減・時間・分量を具体的に書く
-${S.prefs ? '- ユーザーの好み・メモ: ' + S.prefs : ''}`;
+${S.prefs ? '- ユーザーの好み・メモ: ' + S.prefs : ''}
+${S.cooking ? '- 調理法の好み（レシピの手順はこれを優先する）: ' + S.cooking : ''}`;
 }
 
 async function callAI(model, system, userText, maxTokens) {
@@ -424,6 +442,13 @@ async function loadMainCandidates() {
 $('go1').onclick = () => {
   S.main = $('mainIngredient').value.trim();
   S.fridge = fridgeText();
+  const want = $('wantDish').value.trim();
+  if (want) {
+    if (!S.main) S.main = want;
+    S.pickedMain = want;
+    goSide();
+    return;
+  }
   if (!S.main) return toast('メイン食材を入れてください');
   loadMainCandidates();
 };
@@ -481,9 +506,44 @@ ${S.fridge ? '冷蔵庫にあるもの（優先して使う）: ' + S.fridge : '
 ${recipeFormat()}`, 3500);
     S.recipeMd = out;
     $('recipeBody').innerHTML = mdToHtml(out);
+    saveHistory();
     show('recipe');
   } catch (e) {} finally { loading(false); }
 }
+
+function saveHistory() {
+  const hist = JSON.parse(localStorage.getItem('kondate_history') || '[]');
+  const d = new Date();
+  hist.unshift({
+    date: (d.getMonth() + 1) + '/' + d.getDate(),
+    main: S.pickedMain, sides: S.pickedSides.join('・'), soup: S.pickedSoup,
+    md: S.recipeMd
+  });
+  localStorage.setItem('kondate_history', JSON.stringify(hist.slice(0, 20)));
+}
+
+function renderHistory() {
+  const hist = JSON.parse(localStorage.getItem('kondate_history') || '[]');
+  const box = $('histlist');
+  if (!hist.length) { box.innerHTML = '<p class="hint">まだ履歴がありません。献立を作ると自動で貯まります。</p>'; return; }
+  box.innerHTML = '';
+  hist.forEach(e => {
+    const card = document.createElement('div'); card.className = 'card';
+    card.innerHTML = '<b>' + esc(e.date) + '： ' + esc(e.main) + '</b><br><span class="hint">' +
+      esc(e.sides) + '　＋　' + esc(e.soup) + '</span>';
+    const btn = document.createElement('button'); btn.className = 'btn sub'; btn.style.marginTop = '10px';
+    btn.textContent = '📋 レシピ全文をコピー（アプリ移植用）';
+    btn.onclick = () => {
+      navigator.clipboard.writeText(e.md || (e.main + '／' + e.sides + '／' + e.soup))
+        .then(() => toast('コピーしました。Discordに貼れば、AIなし版アプリへの追加を頼めます'));
+    };
+    card.appendChild(btn);
+    box.appendChild(card);
+  });
+}
+$('hist').onclick = () => { renderHistory(); $('histmodal').style.display = 'flex'; };
+$('closeHist').onclick = () => { $('histmodal').style.display = 'none'; };
+$('histmodal').onclick = e => { if (e.target === $('histmodal')) $('histmodal').style.display = 'none'; };
 
 $('rewrite').onclick = async () => {
   const adj = $('adjust').value.trim();
@@ -531,6 +591,7 @@ function mdToHtml(md) {
 function openModal() {
   $('setFamily').value = S.family;
   $('setPrefs').value = S.prefs;
+  $('setCooking').value = S.cooking;
   $('setKey').value = S.key;
   $('modal').classList.add('on');
 }
@@ -540,10 +601,12 @@ $('modal').onclick = e => { if (e.target === $('modal')) $('modal').classList.re
 $('saveSettings').onclick = () => {
   S.family = $('setFamily').value.trim() || '大人2人、小学生2人';
   S.prefs = $('setPrefs').value.trim();
+  S.cooking = $('setCooking').value.trim();
   const k = $('setKey').value.trim();
   if (k) S.key = k;
   localStorage.setItem('kondate_family', S.family);
   localStorage.setItem('kondate_prefs', S.prefs);
+  localStorage.setItem('kondate_cooking', S.cooking);
   localStorage.setItem('kondate_key', S.key);
   $('modal').classList.remove('on');
   toast('保存しました');
