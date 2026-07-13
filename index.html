@@ -252,6 +252,7 @@ textarea { resize: vertical; min-height: 72px; }
       <textarea id="adjust" placeholder="例: ハムない、きゅうりない、白菜ある、冷凍コーンある"></textarea>
       <button class="btn leaf" id="rewrite">この食材でレシピを書き直す</button>
     </div>
+    <p class="hint" style="text-align:center">作ってみて気づいたこと（手順や素材の「こっちの方がいい」）は、右上の🕘から今日の献立にメモしてください。次のレシピから自動で反映されます。</p>
     <button class="btn sub" id="restart">🍳 新しい献立をつくる</button>
   </section>
 
@@ -369,7 +370,8 @@ function basePolicy() {
 - 洗い物を少なくする
 - 初心者でも失敗しないよう火加減・時間・分量を具体的に書く
 ${S.prefs ? '- ユーザーの好み・メモ: ' + S.prefs : ''}
-${S.cooking ? '- 調理法の好み（レシピの手順はこれを優先する）: ' + S.cooking : ''}`;
+${S.cooking ? '- 調理法の好み（レシピの手順はこれを優先する）: ' + S.cooking : ''}
+${cookNotes()}`;
 }
 
 async function callAI(model, system, userText, maxTokens) {
@@ -511,6 +513,13 @@ ${recipeFormat()}`, 3500);
   } catch (e) {} finally { loading(false); }
 }
 
+function cookNotes() {
+  const hist = JSON.parse(localStorage.getItem('kondate_history') || '[]');
+  const notes = hist.filter(e => e.note && e.note.trim()).slice(0, 10)
+    .map(e => '・' + e.main + ': ' + e.note.trim());
+  return notes.length ? '- 過去に作ったときの気づき（同じ失敗を繰り返さないよう、レシピに必ず反映する）:\n' + notes.join('\n') : '';
+}
+
 function saveHistory() {
   const hist = JSON.parse(localStorage.getItem('kondate_history') || '[]');
   const d = new Date();
@@ -531,7 +540,21 @@ function renderHistory() {
     const card = document.createElement('div'); card.className = 'card';
     card.innerHTML = '<b>' + esc(e.date) + '： ' + esc(e.main) + '</b><br><span class="hint">' +
       esc(e.sides) + '　＋　' + esc(e.soup) + '</span>';
-    const btn = document.createElement('button'); btn.className = 'btn sub'; btn.style.marginTop = '10px';
+    const ta = document.createElement('textarea');
+    ta.placeholder = '作ってみてどうだった？（例: じゃがいもは先に茹でた方が段取りよかった／子どもにはタレ半分で十分）';
+    ta.value = e.note || '';
+    ta.style.marginTop = '10px';
+    card.appendChild(ta);
+    const saveBtn = document.createElement('button'); saveBtn.className = 'btn leaf'; saveBtn.style.marginTop = '8px';
+    saveBtn.textContent = '💾 メモを保存（次のレシピから反映されます）';
+    saveBtn.onclick = () => {
+      const hist2 = JSON.parse(localStorage.getItem('kondate_history') || '[]');
+      const idx = hist2.findIndex(x => x.date === e.date && x.main === e.main);
+      if (idx >= 0) { hist2[idx].note = ta.value; localStorage.setItem('kondate_history', JSON.stringify(hist2)); e.note = ta.value; }
+      toast('保存しました。次の献立から反映します');
+    };
+    card.appendChild(saveBtn);
+    const btn = document.createElement('button'); btn.className = 'btn sub'; btn.style.marginTop = '8px';
     btn.textContent = '📋 レシピ全文をコピー（アプリ移植用）';
     btn.onclick = () => {
       navigator.clipboard.writeText(e.md || (e.main + '／' + e.sides + '／' + e.soup))
