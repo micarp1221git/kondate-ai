@@ -100,6 +100,20 @@ textarea { resize: vertical; min-height: 72px; }
 .chip.picked { background: var(--accent); border-color: var(--accent); color: #fff; transform: scale(1.03); }
 .chip.picked.leafpick { background: var(--leaf); border-color: var(--leaf); }
 
+.inggroups { display:flex; flex-direction:column; gap:10px; }
+.inggroup b { font-size:.78rem; color:var(--ink-soft); letter-spacing:.06em; display:block; margin-bottom:6px; }
+.ingchips { display:flex; flex-wrap:wrap; gap:7px; }
+.ingchip {
+  border:1.5px solid var(--line); background:var(--card); border-radius:999px;
+  padding:6px 12px; font-size:.85rem; font-weight:700; font-family:inherit; cursor:pointer; color:var(--ink);
+}
+.ingchip.on { background: var(--leaf); border-color: var(--leaf); color:#fff; }
+.wishrow { display:flex; gap:8px; margin-top:10px; }
+.wishrow input { flex:1; }
+.wishrow button {
+  border:2px solid var(--line); background:var(--card); color:var(--ink); border-radius:12px;
+  font-family:inherit; font-weight:700; font-size:.85rem; padding:0 14px; cursor:pointer; white-space:nowrap;
+}
 .picked-bar {
   position: sticky; bottom: 0; left: 0; right: 0;
   background: linear-gradient(transparent, var(--bg) 30%);
@@ -183,8 +197,11 @@ textarea { resize: vertical; min-height: 72px; }
       <label>メイン食材</label>
       <input type="text" id="mainIngredient" placeholder="例: 鶏もも2枚">
       <div style="height:12px"></div>
-      <label>冷蔵庫にあるもの（任意）</label>
-      <textarea id="fridge" placeholder="例: もやし、白菜、卵、豆腐、にんじん"></textarea>
+      <label>冷蔵庫にあるもの（タップでチェック・前回の状態を覚えます）</label>
+      <div class="inggroups" id="fridgeGroups"></div>
+      <div style="height:12px"></div>
+      <label>上にない食材はここに（自由入力・任意）</label>
+      <textarea id="fridge" placeholder="例: ズッキーニ、砂肝、余ったカレー"></textarea>
       <button class="btn" id="go1">メイン候補を出す</button>
     </div>
   </section>
@@ -193,7 +210,9 @@ textarea { resize: vertical; min-height: 72px; }
   <section class="screen" id="scr-main">
     <p class="stepname">STEP 2 / メイン</p>
     <h2>食べたい<em>メイン</em>を1つ</h2>
-    <div class="card"><div class="chips" id="mainChips"></div></div>
+    <div class="card"><div class="chips" id="mainChips"></div>
+      <div class="wishrow"><input type="text" id="wishMain" placeholder="これ使いたい！があれば食材名を（例: 砂肝）"><button id="redoMain">出し直す</button></div>
+    </div>
     <button class="backline" data-back="input">← 食材を入力しなおす</button>
   </section>
 
@@ -201,7 +220,9 @@ textarea { resize: vertical; min-height: 72px; }
   <section class="screen" id="scr-side">
     <p class="stepname">STEP 3 / 副菜</p>
     <h2><em>副菜</em>を1〜2つ</h2>
-    <div class="card"><div class="chips" id="sideChips"></div></div>
+    <div class="card"><div class="chips" id="sideChips"></div>
+      <div class="wishrow"><input type="text" id="wishSide" placeholder="これ使いたい！があれば食材名を"><button id="redoSide">出し直す</button></div>
+    </div>
     <div class="picked-bar"><button class="btn leaf" id="go3" disabled>汁物の候補へ</button></div>
     <button class="backline" data-back="main">← メインを選びなおす</button>
   </section>
@@ -210,7 +231,9 @@ textarea { resize: vertical; min-height: 72px; }
   <section class="screen" id="scr-soup">
     <p class="stepname">STEP 4 / 汁物</p>
     <h2><em>汁物</em>を1つ</h2>
-    <div class="card"><div class="chips" id="soupChips"></div></div>
+    <div class="card"><div class="chips" id="soupChips"></div>
+      <div class="wishrow"><input type="text" id="wishSoup" placeholder="これ使いたい！があれば食材名を"><button id="redoSoup">出し直す</button></div>
+    </div>
     <button class="backline" data-back="side">← 副菜を選びなおす</button>
   </section>
 
@@ -261,6 +284,43 @@ const S = {
   prefs: localStorage.getItem('kondate_prefs') || '',
   main: '', fridge: '', pickedMain: '', pickedSides: [], pickedSoup: '', recipeMd: ''
 };
+
+// 冷蔵庫チェックの食材グループ（AIなし版こんだてアプリと同じ並び）
+const ING_GROUPS = [
+  { name: 'お肉', items: ['鶏もも肉','鶏むね肉','鶏ひき肉','手羽元','豚ロース薄切り','豚バラ','豚こま','牛こま','合いびき肉','豚ひき肉'] },
+  { name: '魚介', items: ['鮭切り身','タラ切り身','ブリ切り身','骨取りサバ','メカジキ','むきえび','ホタテ'] },
+  { name: 'たまご・大豆', items: ['たまご','豆腐','厚揚げ','油揚げ'] },
+  { name: '野菜', items: ['じゃがいも','にんじん','玉ねぎ','大根','キャベツ','白菜','ほうれん草','小松菜','ちんげん菜','ブロッコリー','もやし','にら','きのこ','長ねぎ','ピーマン','トマト','きゅうり','こんにゃく','生姜'] },
+  { name: 'ストック', items: ['トマト缶','ツナ缶','コーン缶','春雨','ウィンナー','わかめ','ひじき','大葉','うどん','パスタ','焼きそば麺'] }
+];
+const checkedIngs = new Set(JSON.parse(localStorage.getItem('kondate_checked') || '[]'));
+
+function renderFridge() {
+  const box = $('fridgeGroups'); box.innerHTML = '';
+  ING_GROUPS.forEach(g => {
+    const div = document.createElement('div'); div.className = 'inggroup';
+    const b = document.createElement('b'); b.textContent = g.name; div.appendChild(b);
+    const chips = document.createElement('div'); chips.className = 'ingchips';
+    g.items.forEach(name => {
+      const c = document.createElement('button'); c.className = 'ingchip'; c.type = 'button'; c.textContent = name;
+      if (checkedIngs.has(name)) c.classList.add('on');
+      c.onclick = () => {
+        c.classList.toggle('on');
+        if (c.classList.contains('on')) checkedIngs.add(name); else checkedIngs.delete(name);
+        localStorage.setItem('kondate_checked', JSON.stringify([...checkedIngs]));
+      };
+      chips.appendChild(c);
+    });
+    div.appendChild(chips); box.appendChild(div);
+  });
+}
+
+function fridgeText() {
+  const free = $('fridge').value.trim();
+  const parts = [...checkedIngs];
+  if (free) parts.push(free);
+  return parts.join('、');
+}
 
 const $ = id => document.getElementById(id);
 const screens = ['setup','input','main','side','soup','recipe'];
@@ -351,24 +411,30 @@ $('saveKey').onclick = () => {
   show('input');
 };
 
-$('go1').onclick = async () => {
-  S.main = $('mainIngredient').value.trim();
-  S.fridge = $('fridge').value.trim();
-  if (!S.main) return toast('メイン食材を入れてください');
+async function loadMainCandidates() {
+  const wish = $('wishMain').value.trim();
   loading(true, 'メイン候補を考え中…');
   try {
     const out = await callAI(MODEL_FAST, basePolicy(),
-      `メイン食材: ${S.main}\n${S.fridge ? '冷蔵庫にあるもの: ' + S.fridge : ''}\nこの食材で作れるメイン料理の候補を20〜25個。料理名だけ。説明不要。JSON配列のみで出力（例: ["照り焼きチキン","油淋鶏"]）`, 1500);
+      `メイン食材: ${S.main}\n${S.fridge ? '冷蔵庫にあるもの: ' + S.fridge : ''}\n${wish ? '※リクエスト: 「' + wish + '」を使う料理を必ず5個以上含めること\n' : ''}この食材で作れるメイン料理の候補を20〜25個。料理名だけ。説明不要。JSON配列のみで出力（例: ["照り焼きチキン","油淋鶏"]）`, 1500);
     chips('mainChips', parseList(out), false, name => { S.pickedMain = name; goSide(); });
     show('main');
   } catch (e) {} finally { loading(false); }
+}
+$('go1').onclick = () => {
+  S.main = $('mainIngredient').value.trim();
+  S.fridge = fridgeText();
+  if (!S.main) return toast('メイン食材を入れてください');
+  loadMainCandidates();
 };
+$('redoMain').onclick = loadMainCandidates;
 
 async function goSide() {
+  const wish = $('wishSide').value.trim();
   loading(true, '副菜を考え中…');
   try {
     const out = await callAI(MODEL_FAST, basePolicy(),
-      `メインは「${S.pickedMain}」に決定。${S.fridge ? '冷蔵庫にあるもの: ' + S.fridge : ''}\nこのメインに合う副菜の候補を15〜18個。料理名だけ。JSON配列のみで出力`, 1200);
+      `メインは「${S.pickedMain}」に決定。${S.fridge ? '冷蔵庫にあるもの: ' + S.fridge : ''}\n${wish ? '※リクエスト: 「' + wish + '」を使う副菜を必ず4個以上含めること\n' : ''}このメインに合う副菜の候補を15〜18個。料理名だけ。JSON配列のみで出力`, 1200);
     S.pickedSides = [];
     $('go3').disabled = true;
     chips('sideChips', parseList(out), true, picked => {
@@ -379,21 +445,25 @@ async function goSide() {
   } catch (e) {} finally { loading(false); }
 }
 
-$('go3').onclick = async () => {
+async function loadSoup() {
+  const wish = $('wishSoup').value.trim();
   loading(true, '汁物を考え中…');
   try {
     const out = await callAI(MODEL_FAST, basePolicy(),
-      `メイン「${S.pickedMain}」、副菜「${S.pickedSides.join('・')}」に決定。\n合う汁物の候補を10〜12個。料理名だけ。JSON配列のみで出力`, 900);
+      `メイン「${S.pickedMain}」、副菜「${S.pickedSides.join('・')}」に決定。\n${wish ? '※リクエスト: 「' + wish + '」を使う汁物を必ず3個以上含めること\n' : ''}合う汁物の候補を10〜12個。料理名だけ。JSON配列のみで出力`, 900);
     chips('soupChips', parseList(out), false, name => { S.pickedSoup = name; makeRecipe(); });
     show('soup');
   } catch (e) {} finally { loading(false); }
-};
+}
+$('go3').onclick = loadSoup;
+$('redoSide').onclick = goSide;
+$('redoSoup').onclick = loadSoup;
 
 function recipeFormat() {
   return `以下の構成のMarkdownで出力:
 # 今日の献立（メイン・副菜・汁物の名前を並べる）
 ## 材料（料理ごとに「### 料理名」で分け、材料と調味料を分けて分量つきで箇条書き）
-## 一気に作る手順（最重要。料理別ではなく同時進行の時系列で。「1. 」の番号つきで10前後のステップ。各ステップにどの料理の作業か分かるように書く。火加減と時間を必ず具体的に）
+## 一気に作る手順（最重要。料理別ではなく同時進行の時系列で。「1. 」の番号つきで10前後のステップ。各ステップにどの料理の作業か分かるように書く。火加減と時間を必ず具体的に。**調味料を合わせるタイミングも独立したステップとして入れる**（例:「野菜を切ったら、焼く前にメインの合わせダレを混ぜておく」。どの料理のどの調味料かを明記し、加熱が始まってから慌てて計量しない段取りにする））
 ## コツ（料理ごとに1〜3個だけ）
 ## この献立のポイント（野菜○品・たんぱく質○種類・洗い物の数・所要時間・作り置き/お弁当可否を箇条書き）
 調味料の分量は「大さじ2」など必ず具体的に。加熱は「中火3分」「600W3分30秒」のように必ず書く。`;
@@ -480,6 +550,7 @@ $('saveSettings').onclick = () => {
 };
 
 /* ---- 起動 ---- */
+renderFridge();
 show(S.key ? 'input' : 'setup');
 </script>
 </body>
