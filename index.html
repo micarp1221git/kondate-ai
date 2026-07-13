@@ -217,7 +217,8 @@ textarea { resize: vertical; min-height: 72px; }
     <p class="stepname">STEP 2 / メイン</p>
     <h2>食べたい<em>メイン</em>を1つ</h2>
     <div class="card"><div class="chips" id="mainChips"></div>
-      <div class="wishrow"><input type="text" id="wishMain" placeholder="これ使いたい！があれば食材名を（例: 砂肝）"><button id="redoMain">出し直す</button></div>
+      <div class="wishrow"><input type="text" id="wishMain" placeholder="使いたい食材や料理名（例: 砂肝／回鍋肉）"></div>
+      <div class="wishrow" style="margin-top:8px"><button id="redoMain" style="flex:1">🔍 これも候補に入れて出し直す</button><button id="pickMain" style="flex:1;border-color:var(--leaf);color:var(--leaf)">✅ これで作ってみる</button></div>
     </div>
     <button class="backline" data-back="input">← 食材を入力しなおす</button>
   </section>
@@ -227,7 +228,8 @@ textarea { resize: vertical; min-height: 72px; }
     <p class="stepname">STEP 3 / 副菜</p>
     <h2><em>副菜</em>を1〜2つ</h2>
     <div class="card"><div class="chips" id="sideChips"></div>
-      <div class="wishrow"><input type="text" id="wishSide" placeholder="これ使いたい！があれば食材名を"><button id="redoSide">出し直す</button></div>
+      <div class="wishrow"><input type="text" id="wishSide" placeholder="使いたい食材や料理名（例: 味噌汁はダメよ、副菜ね）"></div>
+      <div class="wishrow" style="margin-top:8px"><button id="redoSide" style="flex:1">🔍 これも候補に入れて出し直す</button><button id="pickSide" style="flex:1;border-color:var(--leaf);color:var(--leaf)">✅ これを副菜に決める</button></div>
     </div>
     <div class="picked-bar"><button class="btn leaf" id="go3" disabled>汁物の候補へ</button></div>
     <button class="backline" data-back="main">← メインを選びなおす</button>
@@ -238,7 +240,8 @@ textarea { resize: vertical; min-height: 72px; }
     <p class="stepname">STEP 4 / 汁物</p>
     <h2><em>汁物</em>を1つ</h2>
     <div class="card"><div class="chips" id="soupChips"></div>
-      <div class="wishrow"><input type="text" id="wishSoup" placeholder="これ使いたい！があれば食材名を"><button id="redoSoup">出し直す</button></div>
+      <div class="wishrow"><input type="text" id="wishSoup" placeholder="使いたい食材や料理名（例: 味噌汁）"></div>
+      <div class="wishrow" style="margin-top:8px"><button id="redoSoup" style="flex:1">🔍 これも候補に入れて出し直す</button><button id="pickSoup" style="flex:1;border-color:var(--leaf);color:var(--leaf)">✅ これで作ってみる</button></div>
     </div>
     <button class="backline" data-back="side">← 副菜を選びなおす</button>
   </section>
@@ -485,6 +488,24 @@ async function loadSoup() {
 $('go3').onclick = loadSoup;
 $('redoSide').onclick = goSide;
 $('redoSoup').onclick = loadSoup;
+$('pickMain').onclick = () => {
+  const v = $('wishMain').value.trim();
+  if (!v) return toast('料理名か食材を入れてください');
+  S.pickedMain = v; goSide();
+};
+$('pickSide').onclick = () => {
+  const v = $('wishSide').value.trim();
+  if (!v) return toast('副菜の名前を入れてください');
+  if (S.pickedSides.length >= 2) S.pickedSides = S.pickedSides.slice(0, 1);
+  S.pickedSides.push(v);
+  $('go3').disabled = false;
+  toast('「' + v + '」を副菜にしました。もう1品選ぶか、そのまま汁物へどうぞ');
+};
+$('pickSoup').onclick = () => {
+  const v = $('wishSoup').value.trim();
+  if (!v) return toast('汁物の名前を入れてください');
+  S.pickedSoup = v; makeRecipe();
+};
 
 function recipeFormat() {
   return `以下の構成のMarkdownで出力:
