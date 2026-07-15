@@ -219,6 +219,7 @@ textarea { resize: vertical; min-height: 72px; }
     <div class="card"><div class="chips" id="mainChips"></div>
       <div class="wishrow"><input type="text" id="wishMain" placeholder="使いたい食材や料理名（例: 砂肝／回鍋肉）"></div>
       <div class="wishrow" style="margin-top:8px"><button id="redoMain" style="flex:1">🔍 これも候補に入れて出し直す</button><button id="pickMain" style="flex:1;border-color:var(--leaf);color:var(--leaf)">✅ これで作ってみる</button></div>
+      <div class="wishrow" style="margin-top:8px"><button id="moreMain" style="flex:1">🔄 別案を出す（今の候補以外）</button></div>
     </div>
     <button class="backline" data-back="input">← 食材を入力しなおす</button>
   </section>
@@ -230,6 +231,7 @@ textarea { resize: vertical; min-height: 72px; }
     <div class="card"><div class="chips" id="sideChips"></div>
       <div class="wishrow"><input type="text" id="wishSide" placeholder="使いたい食材や料理名（例: 味噌汁はダメよ、副菜ね）"></div>
       <div class="wishrow" style="margin-top:8px"><button id="redoSide" style="flex:1">🔍 これも候補に入れて出し直す</button><button id="pickSide" style="flex:1;border-color:var(--leaf);color:var(--leaf)">✅ これを副菜に決める</button></div>
+      <div class="wishrow" style="margin-top:8px"><button id="moreSide" style="flex:1">🔄 別案を出す（今の候補以外）</button></div>
     </div>
     <div class="picked-bar"><button class="btn leaf" id="go3" disabled>汁物の候補へ</button></div>
     <button class="backline" data-back="main">← メインを選びなおす</button>
@@ -242,6 +244,7 @@ textarea { resize: vertical; min-height: 72px; }
     <div class="card"><div class="chips" id="soupChips"></div>
       <div class="wishrow"><input type="text" id="wishSoup" placeholder="使いたい食材や料理名（例: 味噌汁）"></div>
       <div class="wishrow" style="margin-top:8px"><button id="redoSoup" style="flex:1">🔍 これも候補に入れて出し直す</button><button id="pickSoup" style="flex:1;border-color:var(--leaf);color:var(--leaf)">✅ これで作ってみる</button></div>
+      <div class="wishrow" style="margin-top:8px"><button id="moreSoup" style="flex:1">🔄 別案を出す（今の候補以外）</button></div>
     </div>
     <button class="backline" data-back="side">← 副菜を選びなおす</button>
   </section>
@@ -307,8 +310,13 @@ const S = {
   family: localStorage.getItem('kondate_family') || '大人2人、小学生2人',
   prefs: localStorage.getItem('kondate_prefs') || '',
   cooking: localStorage.getItem('kondate_cooking') || '',
-  main: '', fridge: '', pickedMain: '', pickedSides: [], pickedSoup: '', recipeMd: ''
+  main: '', fridge: '', pickedMain: '', pickedSides: [], pickedSoup: '', recipeMd: '',
+  seenMain: [], seenSide: [], seenSoup: []
 };
+// 汁物っぽい名前を副菜候補から除くための判定
+function isSoup(name) {
+  return /(汁|スープ|味噌汁|みそ汁|吸い物|吸物|ポタージュ|チャウダー|ビスク|けんちん|豚汁|とん汁|お吸)/.test(String(name));
+}
 
 // 冷蔵庫チェックの食材グループ（AIなし版こんだてアプリと同じ並び）
 const ING_GROUPS = [
@@ -438,13 +446,17 @@ $('saveKey').onclick = () => {
   show('input');
 };
 
-async function loadMainCandidates() {
+async function loadMainCandidates(more) {
   const wish = $('wishMain').value.trim();
-  loading(true, 'メイン候補を考え中…');
+  if (!more) S.seenMain = [];
+  const exclude = (more && S.seenMain.length) ? `※すでに出した候補は除いて、別の料理を出すこと（重複禁止）: ${S.seenMain.join('、')}\n` : '';
+  loading(true, more ? '別のメイン案を考え中…' : 'メイン候補を考え中…');
   try {
     const out = await callAI(MODEL_FAST, basePolicy(),
-      `メイン食材: ${S.main}\n${S.fridge ? '冷蔵庫にあるもの: ' + S.fridge : ''}\n${wish ? '※リクエスト: 「' + wish + '」を使う料理を必ず5個以上含めること\n' : ''}この食材で作れるメイン料理の候補を20〜25個。料理名だけ。説明不要。JSON配列のみで出力（例: ["照り焼きチキン","油淋鶏"]）`, 1500);
-    chips('mainChips', parseList(out), false, name => { S.pickedMain = name; goSide(); });
+      `メイン食材: ${S.main}\n${S.fridge ? '冷蔵庫にあるもの: ' + S.fridge : ''}\n${exclude}${wish ? '※リクエスト: 「' + wish + '」を使う料理を必ず5個以上含めること\n' : ''}この食材で作れるメイン料理の候補を20〜25個。料理名だけ。説明不要。JSON配列のみで出力（例: ["照り焼きチキン","油淋鶏"]）`, 1500);
+    const list = parseList(out);
+    S.seenMain.push(...list);
+    chips('mainChips', list, false, name => { S.pickedMain = name; goSide(); });
     show('main');
   } catch (e) {} finally { loading(false); }
 }
@@ -461,17 +473,22 @@ $('go1').onclick = () => {
   if (!S.main) return toast('メイン食材を入れてください');
   loadMainCandidates();
 };
-$('redoMain').onclick = loadMainCandidates;
+$('redoMain').onclick = () => loadMainCandidates();
+$('moreMain').onclick = () => loadMainCandidates(true);
 
-async function goSide() {
+async function goSide(more) {
   const wish = $('wishSide').value.trim();
-  loading(true, '副菜を考え中…');
+  if (!more) S.seenSide = [];
+  const exclude = (more && S.seenSide.length) ? `※すでに出した候補は除いて、別の副菜を出すこと（重複禁止）: ${S.seenSide.join('、')}\n` : '';
+  loading(true, more ? '別の副菜案を考え中…' : '副菜を考え中…');
   try {
     const out = await callAI(MODEL_FAST, basePolicy(),
-      `メインは「${S.pickedMain}」に決定。${S.fridge ? '冷蔵庫にあるもの: ' + S.fridge : ''}\n${wish ? '※リクエスト: 「' + wish + '」を使う副菜を必ず4個以上含めること\n' : ''}このメインに合う副菜の候補を15〜18個。料理名だけ。JSON配列のみで出力`, 1200);
+      `メインは「${S.pickedMain}」に決定。${S.fridge ? '冷蔵庫にあるもの: ' + S.fridge : ''}\n${exclude}${wish ? '※リクエスト: 「' + wish + '」を使う副菜を必ず4個以上含めること\n' : ''}このメインに合う副菜の候補を15〜18個。**汁物・スープ・味噌汁・吸い物・豚汁などの「汁物」は絶対に含めないこと（汁物は次のステップで別に選びます）。おかず（和え物・炒め物・サラダ・煮物など）だけを出すこと。** 料理名だけ。JSON配列のみで出力`, 1200);
+    const list = parseList(out).filter(n => !isSoup(n));
+    S.seenSide.push(...list);
     S.pickedSides = [];
     $('go3').disabled = true;
-    chips('sideChips', parseList(out), true, picked => {
+    chips('sideChips', list, true, picked => {
       S.pickedSides = picked;
       $('go3').disabled = picked.length === 0;
     });
@@ -479,19 +496,25 @@ async function goSide() {
   } catch (e) {} finally { loading(false); }
 }
 
-async function loadSoup() {
+async function loadSoup(more) {
   const wish = $('wishSoup').value.trim();
-  loading(true, '汁物を考え中…');
+  if (!more) S.seenSoup = [];
+  const exclude = (more && S.seenSoup.length) ? `※すでに出した候補は除いて、別の汁物を出すこと（重複禁止）: ${S.seenSoup.join('、')}\n` : '';
+  loading(true, more ? '別の汁物案を考え中…' : '汁物を考え中…');
   try {
     const out = await callAI(MODEL_FAST, basePolicy(),
-      `メイン「${S.pickedMain}」、副菜「${S.pickedSides.join('・')}」に決定。\n${wish ? '※リクエスト: 「' + wish + '」を使う汁物を必ず3個以上含めること\n' : ''}合う汁物の候補を10〜12個。料理名だけ。JSON配列のみで出力`, 900);
-    chips('soupChips', parseList(out), false, name => { S.pickedSoup = name; makeRecipe(); });
+      `メイン「${S.pickedMain}」、副菜「${S.pickedSides.join('・')}」に決定。\n${exclude}${wish ? '※リクエスト: 「' + wish + '」を使う汁物を必ず3個以上含めること\n' : ''}合う汁物の候補を10〜12個。料理名だけ。JSON配列のみで出力`, 900);
+    const list = parseList(out);
+    S.seenSoup.push(...list);
+    chips('soupChips', list, false, name => { S.pickedSoup = name; makeRecipe(); });
     show('soup');
   } catch (e) {} finally { loading(false); }
 }
-$('go3').onclick = loadSoup;
-$('redoSide').onclick = goSide;
-$('redoSoup').onclick = loadSoup;
+$('go3').onclick = () => loadSoup();
+$('redoSide').onclick = () => goSide();
+$('moreSide').onclick = () => goSide(true);
+$('redoSoup').onclick = () => loadSoup();
+$('moreSoup').onclick = () => loadSoup(true);
 $('pickMain').onclick = () => {
   const v = $('wishMain').value.trim();
   if (!v) return toast('料理名か食材を入れてください');
