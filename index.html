@@ -324,9 +324,12 @@ const ING_GROUPS = [
   { name: '魚介', items: ['ブリ切り身','メカジキ','太刀魚','鮭切り身','タラ切り身','サワラ切り身','カレイ切り身(骨なし)','骨取りサバ','鯛切り身','むきえび','ホタテ'] },
   { name: 'たまご・大豆', items: ['たまご','豆腐','厚揚げ','油揚げ'] },
   { name: '野菜', items: ['じゃがいも','にんじん','玉ねぎ','大根','キャベツ','白菜','ほうれん草','小松菜','ちんげん菜','ブロッコリー','もやし','にら','きのこ','長ねぎ','ピーマン','トマト','きゅうり','こんにゃく','生姜'] },
+  { name: '缶詰', items: ['さば水煮缶','さば味噌煮缶','いわし蒲焼き缶','焼き鳥缶','大豆水煮缶','ミックスビーンズ'] },
   { name: 'ストック', items: ['トマト缶','ツナ缶','コーン缶','春雨','そうめん','ウィンナー','パン粉','わかめ','ひじき','大豆','大葉','ヨーグルト','うどん','パスタ','焼きそば麺'] }
 ];
 const checkedIngs = new Set(JSON.parse(localStorage.getItem('kondate_checked') || '[]'));
+const myIngs = JSON.parse(localStorage.getItem('kondate_myings') || '[]');
+function saveMyIngs(){ localStorage.setItem('kondate_myings', JSON.stringify(myIngs)); }
 
 function renderFridge() {
   const box = $('fridgeGroups'); box.innerHTML = '';
@@ -346,6 +349,29 @@ function renderFridge() {
     });
     div.appendChild(chips); box.appendChild(div);
   });
+  // 自分で足した素材（ずっと残ります）
+  const my = document.createElement('div'); my.className = 'inggroup';
+  const mb = document.createElement('b'); mb.textContent = 'わたしの素材（追加したものはずっと残ります）'; my.appendChild(mb);
+  const mc = document.createElement('div'); mc.className = 'ingchips';
+  myIngs.forEach(name => {
+    const c = document.createElement('button'); c.className = 'ingchip'; c.type = 'button'; c.textContent = name;
+    if (checkedIngs.has(name)) c.classList.add('on');
+    c.onclick = () => {
+      c.classList.toggle('on');
+      if (c.classList.contains('on')) checkedIngs.add(name); else checkedIngs.delete(name);
+      localStorage.setItem('kondate_checked', JSON.stringify([...checkedIngs]));
+    };
+    c.oncontextmenu = (e) => { e.preventDefault(); if(confirm('「'+name+'」を一覧から消しますか？')){ myIngs.splice(myIngs.indexOf(name),1); checkedIngs.delete(name); saveMyIngs(); localStorage.setItem('kondate_checked', JSON.stringify([...checkedIngs])); renderFridge(); } };
+    mc.appendChild(c);
+  });
+  const add = document.createElement('button'); add.className = 'ingchip'; add.type='button';
+  add.textContent = '＋ 素材を足す'; add.style.borderStyle='dashed';
+  add.onclick = () => {
+    const v = prompt('よく買う素材を入れてください（例: 豚肩ロースかたまり）');
+    if (v && v.trim() && !myIngs.includes(v.trim())) { myIngs.push(v.trim()); checkedIngs.add(v.trim()); saveMyIngs(); localStorage.setItem('kondate_checked', JSON.stringify([...checkedIngs])); renderFridge(); }
+  };
+  mc.appendChild(add);
+  my.appendChild(mc); box.appendChild(my);
 }
 
 function fridgeText() {
@@ -391,6 +417,12 @@ ${S.prefs}
 - 珍しさより、確実においしいことを優先する。迷ったら定番に寄せる
 - 素材の組み合わせを思いつきで変えない（例:「鮭のバター醤油」はよいが「鮭のヨーグルト煮」のような未検証の組み合わせは出さない）
 
+■ 使ってよい材料（厳守）
+- **指定された食材＋ごく基本的な調味料だけ**で作れるレシピにする
+- 指定にないもの（特に生鮮品・肉魚・野菜）を勝手に足さない。**家に無いものが1つでも入ると、その料理は作れません**
+- 基本的な調味料の範囲: 塩・こしょう・砂糖・醤油・みそ・酢・みりん・料理酒・サラダ油・ごま油・片栗粉・小麦粉・マヨネーズ・ケチャップ・ソース・だしの素・コンソメ・鶏がらスープの素・カレー粉・にんにく・生姜
+- これ以外を使いたくなったら、**その料理をやめて別の料理にする**
+
 ■ 基本方針
 - 家庭料理。子どもも食べやすい味付け
 - 基準の家族構成: ${S.family}
@@ -421,7 +453,12 @@ async function callAI(model, system, userText, maxTokens) {
   if (res.status === 429) { toast('AIが混み合っています。少し待ってもう一度どうぞ'); throw new Error('429'); }
   if (!res.ok) { toast('エラーが起きました (' + res.status + ')'); throw new Error('http ' + res.status); }
   const data = await res.json();
-  return data.content.map(c => c.text || '').join('');
+  const text = data.content.map(c => c.text || '').join('');
+  if (data.stop_reason === 'max_tokens') {
+    toast('⚠️ レシピが長すぎて途中で切れました。もう一度お試しください');
+    return text + '\n\n---\n\n⚠️ **ここで切れています。** 「🕘履歴」から作り直すか、副菜を1つ減らして再生成してください。';
+  }
+  return text;
 }
 
 function parseList(text) {
@@ -568,7 +605,7 @@ async function makeRecipe() {
 副菜: ${S.pickedSides.join('、')}
 汁物: ${S.pickedSoup}
 ${S.fridge ? '冷蔵庫にあるもの（優先して使う）: ' + S.fridge : ''}
-${recipeFormat()}`, 3500);
+${recipeFormat()}`, 8000);
     S.recipeMd = out;
     $('recipeBody').innerHTML = mdToHtml(out);
     saveHistory();
@@ -638,7 +675,7 @@ $('rewrite').onclick = async () => {
   loading(true, '食材に合わせて書き直し中…');
   try {
     const out = await callAI(MODEL_CHEF, basePolicy(),
-      `先ほどこの献立レシピを提案しました:\n\n${S.recipeMd}\n\nユーザーの食材事情: ${adj}\n\n「○○で代用できます」ではなく、最初からこの食材事情で成立する献立として全体を書き直してください。必要なら料理自体を近いものに差し替えてかまいません。\n${recipeFormat()}`, 3500);
+      `先ほどこの献立レシピを提案しました:\n\n${S.recipeMd}\n\nユーザーの食材事情: ${adj}\n\n「○○で代用できます」ではなく、最初からこの食材事情で成立する献立として全体を書き直してください。必要なら料理自体を近いものに差し替えてかまいません。\n${recipeFormat()}`, 8000);
     S.recipeMd = out;
     $('recipeBody').innerHTML = mdToHtml(out);
     $('adjust').value = '';
